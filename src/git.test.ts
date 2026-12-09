@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { parsePatch } from './diff.ts'
 import { git, parseDiffTree, parseRefList, parseStatus, readCommitDetails, readCommits, readFileDiff, readRefList, readStashes, readUntrackedOfStash, readWorktreeChanges, searchCommits, stashAt } from './git.ts'
 
@@ -466,6 +466,33 @@ test('the size limit counts the bytes of the answer, not characters', async () =
     const cut = await readFileDiff(dir, { rev: head, file: 'ja.txt' }, undefined, 400)
     assert.equal(cut.truncated, true)
     assert.ok(Buffer.byteLength(JSON.stringify(cut.patch)) <= 400)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('an untracked symbolic link shows its target, not the file it points at', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'finline-link-'))
+  try {
+    const run = (...args: string[]) => git(dir, args)
+    await run('init', '-q')
+    await run('config', 'user.email', 'test@example.com')
+    await run('config', 'user.name', 'Test')
+    await writeFile(join(dir, 'a.txt'), 'a\n')
+    await run('add', '.')
+    await run('commit', '-q', '-m', 'init')
+    const secret = join(await mkdtemp(join(tmpdir(), 'finline-secret-')), 'secret.txt')
+    await writeFile(secret, 'do not show\n')
+    try {
+      await symlink(secret, join(dir, 'link.txt'))
+    } catch {
+      t.skip('this system does not let us make symbolic links')
+      return
+    }
+    const diff = await readFileDiff(dir, { rev: 'worktree', file: 'link.txt' })
+    assert.ok(diff.patch.includes(`+${secret}`))
+    assert.ok(!diff.patch.includes('do not show'))
+    await rm(dirname(secret), { recursive: true, force: true })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

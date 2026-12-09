@@ -2,7 +2,7 @@
 // Windows drive letters pass through untouched. `gitCommand` decides where git runs: here, or in a
 // WSL distribution through `wsl.exe` (see `./wsl`).
 import { execFile } from 'node:child_process'
-import { access, readFile, stat } from 'node:fs/promises'
+import { access, lstat, readFile, readlink, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { uncPath, WSL_EXE, withWslEnv, wslGitArgs, wslTarget } from './wsl.ts'
 import { excerptOf, hashPrefix, hasAllTerms } from './search.ts'
@@ -547,6 +547,11 @@ const MAX_UNTRACKED_BYTES = 8 * 1024 * 1024
 
 /** A patch that adds every line of an untracked file, which git itself has no diff for. */
 async function untrackedPatch(path: string, file: string): Promise<string> {
+  // A symbolic link is its target, as git stores it: never the file it points at, which may be
+  // anywhere on the machine.
+  if ((await lstat(path)).isSymbolicLink()) {
+    return `--- /dev/null\n+++ b/${file}\n@@ -0,0 +1 @@\n+${await readlink(path)}\n\\ No newline at end of file\n`
+  }
   const binary = `Binary files /dev/null and b/${file} differ\n`
   const { size } = await stat(path)
   if (size > MAX_UNTRACKED_BYTES) return binary
