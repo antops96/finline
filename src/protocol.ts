@@ -1,5 +1,5 @@
 // Panel <-> worker contract, shared by the panel and src/worker.ts.
-import type { ActionResult, Candidate, DetailsLoad, GitAction, GraphLoad, RefsLoad, SearchLoad, StatusLoad, WorktreeLoad } from './types'
+import type { ActionResult, Candidate, DetailsLoad, GitAction, GraphLoad, RefsLoad, SearchLoad, SearchScope, StatusLoad, WorktreeLoad } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -14,9 +14,10 @@ declare module 'orca' {
     'repo.list': { input: Record<string, never>; output: { repos: Candidate[] } }
     /**
      * Commits whose subject or body has every word of `query`, or that a branch or tag with every
-     * word points at. `remotes: false` leaves out what only remote branches reach, as in `graph.load`.
+     * word points at, and the one whose hash starts with a lone hex word. `remotes: false` leaves out
+     * what only remote branches reach, as in `graph.load`; `scope: 'branch'` searches only what HEAD reaches.
      */
-    'graph.search': { input: { path: string; query: string; remotes?: boolean }; output: SearchLoad }
+    'graph.search': { input: { path: string; query: string; remotes?: boolean; scope?: SearchScope }; output: SearchLoad }
     /**
      * Full message, author/committer and changed files of one commit in a repo `graph.load` returned.
      * For a stash, `untracked` is its untracked-files commit, whose files are added to the list.

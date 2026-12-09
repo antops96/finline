@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { excerptOf, hasAllTerms, searchTerms, splitMarks } from './search.ts'
+import { excerptOf, hashPrefix, hasAllTerms, searchTerms, splitMarks } from './search.ts'
 
 test('searchTerms lower-cases, splits on spaces and drops repeats', () => {
   assert.deepEqual(searchTerms('  Fix  the FIX  bug '), ['fix', 'the', 'bug'])
   assert.deepEqual(searchTerms('   '), [])
   assert.equal(searchTerms('a b c d e f g h i j').length, 8)
+})
+
+test('searchTerms keeps quoted phrases whole', () => {
+  assert.deepEqual(searchTerms('"Fix  the graph" lanes'), ['fix the graph', 'lanes'])
+  assert.deepEqual(searchTerms('crash "dev 245'), ['crash', 'dev 245'])
+  assert.deepEqual(searchTerms('"" " "'), [])
+})
+
+test('hashPrefix accepts one hex term of 4 to 40 digits', () => {
+  assert.equal(hashPrefix(['a1b2c3']), 'a1b2c3')
+  assert.equal(hashPrefix(['abc']), null)
+  assert.equal(hashPrefix(['a1b2c3', 'x']), null)
+  assert.equal(hashPrefix(['g1b2c3']), null)
+  assert.equal(hashPrefix(['a'.repeat(41)]), null)
 })
 
 test('hasAllTerms wants every term, in any case', () => {

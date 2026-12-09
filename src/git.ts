@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process'
 import { access, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { uncPath, WSL_EXE, withWslEnv, wslGitArgs, wslTarget } from './wsl.ts'
-import { excerptOf, hasAllTerms } from './search.ts'
-import type { Commit, CommitDetails, FileChange, FileStatus, Operation, Ref, RefList, RepoStatus, Stash, WorktreeChanges } from './types'
+import { excerptOf, hashPrefix, hasAllTerms } from './search.ts'
+import type { Commit, CommitDetails, FileChange, FileStatus, Operation, Ref, RefList, RepoStatus, SearchScope, Stash, WorktreeChanges } from './types'
 
 const FIELD = '\x1f'
 const RECORD = '\x1e'
@@ -297,12 +297,16 @@ const SEARCH_FORMAT = ['%H', '%h', '%P', '%an', '%at', '%D', '%s', '%b'].join('%
 export async function searchCommits(
   cwd: string,
   terms: readonly string[],
-  opts: { limit: number; remotes: readonly string[]; showRemotes?: boolean },
+  opts: { limit: number; remotes: readonly string[]; showRemotes?: boolean; scope?: SearchScope },
   signal?: AbortSignal
 ): Promise<{ commits: Commit[]; truncated: boolean }> {
   if (terms.length === 0) return { commits: [], truncated: false }
-  const scope = logScope(opts.showRemotes ?? true)
-  const [byMessage, decorated] = await Promise.all([
+  const showRemotes = opts.showRemotes ?? true
+  // The current branch's history is what HEAD reaches, detached or not.
+  const scope = opts.scope === 'branch' ? ['HEAD'] : logScope(showRemotes)
+  const prefix = hashPrefix(terms)
+  const [byHash, byMessage, decorated] = await Promise.all([
+    prefix ? commitByHash(cwd, prefix, { ...opts, showRemotes }, signal) : null,
     git(
       cwd,
       // -F: the words are text, not patterns. --all-match: every word, not any.
@@ -321,7 +325,40 @@ export async function searchCommits(
     if (!found.has(commit.hash) && names.some((ref) => hasAllTerms(ref.name, terms))) found.set(commit.hash, commit)
   }
   const commits = [...found.values()].sort((a, b) => b.authoredAt - a.authoredAt)
-  return { commits: commits.slice(0, opts.limit), truncated: commits.length > opts.limit }
+  // The commit the query names by hash comes first, whatever its date.
+  if (byHash) commits.unshift(found.get(byHash.hash) ?? byHash)
+  const unique = byHash ? commits.filter((c, i) => i === 0 || c.hash !== byHash.hash) : commits
+  return { commits: unique.slice(0, opts.limit), truncated: unique.length > opts.limit }
+}
+
+/**
+ * The commit whose hash starts with `prefix`, when the searched refs reach it: null when none does,
+ * the prefix is ambiguous, or it is only a branch or tag named like a hash.
+ */
+async function commitByHash(
+  cwd: string,
+  prefix: string,
+  opts: { remotes: readonly string[]; showRemotes: boolean; scope?: SearchScope },
+  signal?: AbortSignal
+): Promise<Commit | null> {
+  const isAncestorOfHead = (hash: string) =>
+    git(cwd, ['merge-base', '--is-ancestor', hash, 'HEAD'], signal).then(
+      () => true,
+      () => false
+    )
+  try {
+    // `prefix` is hex only, so git cannot read it as an option.
+    const out = await git(cwd, ['log', '-1', '--no-walk', `--format=${FORMAT}`, `${prefix}^{commit}`, '--'], signal)
+    const commit = parseLog(out, opts.remotes)[0]
+    if (!commit?.hash.startsWith(prefix)) return null
+    if (await isAncestorOfHead(commit.hash)) return commit
+    if (opts.scope === 'branch') return null
+    const refs = ['refs/heads', 'refs/tags', ...(opts.showRemotes ? ['refs/remotes'] : [])]
+    const reaching = await git(cwd, ['for-each-ref', '--count=1', `--contains=${commit.hash}`, '--format=%(refname)', ...refs], signal)
+    return reaching.trim() ? commit : null
+  } catch {
+    return null // unknown or ambiguous
+  }
 }
 
 /** A repo with no commits yet has nothing to log. */

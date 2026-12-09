@@ -293,12 +293,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { repos: repos.sort((a, b) => a.name.localeCompare(b.name)) }
   })
 
-  orca.panels.handle('graph.search', async ({ path, query, remotes: showRemotes }, { signal }): Promise<SearchLoad> => {
+  orca.panels.handle('graph.search', async ({ path, query, remotes: showRemotes, scope }, { signal }): Promise<SearchLoad> => {
     if (!served.has(path)) return { ok: false, message: 'Unknown repository; reload the graph.' }
     if (typeof query !== 'string') return { ok: false, message: 'Not a search.' }
     try {
       const remotes = await remoteNames(path)
-      return { ok: true, ...(await searchCommits(path, searchTerms(query), { limit: MAX_FOUND, remotes, showRemotes: showRemotes !== false }, signal)) }
+      return { ok: true, ...(await searchCommits(path, searchTerms(query), { limit: MAX_FOUND, remotes, showRemotes: showRemotes !== false, scope: scope === 'branch' ? 'branch' : 'all' }, signal)) }
     } catch (error) {
       return { ok: false, message: (error as Error).message }
     }

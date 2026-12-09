@@ -14,6 +14,7 @@ import type {
   RepoInfo,
   RepoStatus,
   SearchLoad,
+  SearchScope,
   Stash,
   StatusLoad,
   WorktreeChanges,
@@ -43,6 +44,7 @@ const optionsEl = $<HTMLButtonElement>('options')
 const searchBoxEl = $<HTMLElement>('search-box')
 const searchInputEl = $<HTMLInputElement>('search-input')
 const searchCountEl = $<HTMLElement>('search-count')
+const searchScopeEl = $<HTMLButtonElement>('search-scope')
 const searchClearEl = $<HTMLButtonElement>('search-clear')
 const messageEl = $<HTMLElement>('message')
 const listEl = $<HTMLElement>('list')
@@ -63,7 +65,8 @@ let hasMore = false
 let selected: string | null = null
 let seq = 0
 let loading = false
-let loadingMore = false
+/** The page being fetched, so callers that need it loaded can wait for it. */
+let pendingMore: Promise<void> | null = null
 
 // ---- Pinning: which repo a workspace is, when name + branch match several ---------------------
 // readContext has no workspace id, but terminal ids are unique, so the pin is keyed by them.
@@ -173,15 +176,17 @@ interface Search {
 }
 
 let search: Search | null = null
+/** 'branch' searches only what HEAD reaches. Kept while the panel is open. */
+let searchScope: SearchScope = 'all'
 let searchSeq = 0
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 const SEARCH_DEBOUNCE_MS = 200
 
 function setQuery(query: string): void {
   if (searchTimer) clearTimeout(searchTimer)
+  searchSeq++ // an answer still on its way is for the words before these
   const terms = searchTerms(query)
   if (terms.length === 0) {
-    searchSeq++
     const was = search
     search = null
     renderSearchState()
@@ -205,7 +210,7 @@ async function runSearch(): Promise<void> {
   const { query } = search
   let result: SearchLoad
   try {
-    result = await orca.plugin.request('graph.search', { path, query, remotes: showRemotes })
+    result = await orca.plugin.request('graph.search', { path, query, remotes: showRemotes, scope: searchScope })
   } catch (error) {
     const e = error as { code?: string; message?: string }
     result = { ok: false, message: `${e.code ?? 'error'}: ${e.message ?? String(error)}` }
@@ -234,6 +239,32 @@ function renderSearchState(): void {
     const count = searchRows(search).length
     searchCountEl.textContent = `${count}${search.truncated ? '+' : ''} ${count === 1 ? 'commit' : 'commits'}`
   }
+}
+
+function setSearchScope(scope: SearchScope): void {
+  searchScope = scope
+  searchScopeEl.classList.toggle('active', scope === 'branch')
+  searchScopeEl.setAttribute('aria-pressed', String(scope === 'branch'))
+  if (search) {
+    search = { ...search, pending: true }
+    renderSearchState()
+    renderList()
+    void runSearch()
+  }
+}
+
+/** Ends the search and shows `hash` in the graph, loading pages until it is there. */
+async function showInGraph(hash: string): Promise<void> {
+  searchInputEl.value = ''
+  setQuery('')
+  closeSearch()
+  while (!rows.some((c) => c.hash === hash) && hasMore) {
+    const before = commits.length
+    await loadMore()
+    if (commits.length === before) break // a refresh is under way, or the page failed
+  }
+  listEl.focus()
+  reveal(hash, true)
 }
 
 function openSearch(): void {
@@ -275,10 +306,17 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function loadMore(): Promise<void> {
-  if (!hasMore || loading || loadingMore) return
+function loadMore(): Promise<void> {
+  if (!hasMore || loading) return Promise.resolve()
+  pendingMore ??= fetchMore().finally(() => {
+    pendingMore = null
+    moreEl.hidden = !hasMore || search !== null
+  })
+  return pendingMore
+}
+
+async function fetchMore(): Promise<void> {
   const mine = seq
-  loadingMore = true
   moreEl.hidden = false
   try {
     const result = await request({ skip: commits.length, limit: PAGE })
@@ -286,9 +324,6 @@ async function loadMore(): Promise<void> {
     await apply(result, true)
   } catch (error) {
     if (mine === seq) showError(error)
-  } finally {
-    loadingMore = false
-    moreEl.hidden = !hasMore
   }
 }
 
@@ -611,8 +646,18 @@ function renderList(): void {
         ? 'No commits yet'
         : search.pending
           ? 'Searching…'
-          : (search.error ?? `No commit or branch matches "${search.query.trim()}"`)
-    rowsEl.replaceChildren(text ? el('div', 'empty', text) : '')
+          : (search.error ??
+            (searchScope === 'branch'
+              ? `Nothing on this branch matches "${search.query.trim()}".`
+              : `No commit or branch matches "${search.query.trim()}"`))
+    const empty = el('div', 'empty', text)
+    if (search && !search.pending && !search.error && searchScope === 'branch') {
+      const all = el('button', 'link', 'Search all branches')
+      all.type = 'button'
+      all.addEventListener('click', () => setSearchScope('all'))
+      empty.append(' ', all)
+    }
+    rowsEl.replaceChildren(text ? empty : '')
   } else {
     rowsEl.replaceChildren(
       ...rows.map((commit, row) =>
@@ -620,6 +665,7 @@ function renderList(): void {
       )
     )
   }
+  if (search) moreEl.hidden = true // no paging while a search lists its results; loadMore shows it again
   if (search?.truncated && rows.length > 0) rowsEl.append(el('div', 'empty', 'Only the newest matches are listed: add a word to narrow it.'))
   placeDetails()
 }
@@ -772,14 +818,15 @@ function select(hash: string | null): void {
 }
 
 /**
- * Selects a commit and scrolls its row into view when it is loaded. `jump` (a parent link)
- * scrolls smoothly and flashes the row so the eye lands on it.
+ * Selects a commit and scrolls its row into view when it is loaded. `jump` (a parent link, Show in
+ * graph) centres it, so its details open in view, scrolling smoothly and flashing the row so the
+ * eye lands on it.
  */
 function reveal(hash: string, jump = false): void {
   select(hash)
   const row = rowOf(hash)
   if (!row) return
-  row.scrollIntoView({ block: 'nearest', behavior: jump && moving() ? 'smooth' : 'auto' })
+  row.scrollIntoView({ block: jump ? 'center' : 'nearest', behavior: jump && moving() ? 'smooth' : 'auto' })
   if (jump && moving()) replay(row, 'flash')
 }
 
@@ -937,6 +984,16 @@ function detailsControls(): HTMLElement {
     select(null)
     listEl.focus()
   })
+  if (search && selected) {
+    const hash = selected
+    const locate = el('button', 'icon details-locate')
+    locate.type = 'button'
+    locate.title = 'Show in graph'
+    locate.setAttribute('aria-label', 'Show in graph')
+    locate.append(icon(ICONS.locate))
+    locate.addEventListener('click', () => void showInGraph(hash))
+    controls.append(locate)
+  }
   controls.append(more, close)
   return controls
 }
@@ -988,6 +1045,12 @@ const fullDate = (at: number) => new Date(at).toString()
 function parentLink(hash: string): HTMLElement {
   const link = el('button', 'parent mono', hash)
   link.type = 'button'
+  if (search) {
+    // The parent is not among the results: go find it in the graph.
+    link.title = 'Show in graph'
+    link.addEventListener('click', () => void showInGraph(hash))
+    return link
+  }
   link.title = rows.some((c) => c.hash === hash) ? 'Show this commit' : 'Not loaded yet: scroll down to load it'
   link.addEventListener('click', () => reveal(hash, true))
   return link
@@ -1196,6 +1259,10 @@ listEl.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
   event.preventDefault()
   const index = rows.findIndex((c) => c.hash === selected)
+  if (event.key === 'ArrowUp' && index <= 0 && !searchBoxEl.hidden) {
+    searchInputEl.focus()
+    return
+  }
   const next = Math.min(rows.length - 1, Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)))
   if (!rows[next]) return
   reveal(rows[next].hash)
@@ -1204,6 +1271,11 @@ listEl.addEventListener('keydown', (event) => {
 searchEl.append(icon(ICONS.search))
 optionsEl.append(icon(ICONS.options))
 searchClearEl.append(icon(ICONS.close))
+searchScopeEl.append(icon(ICONS.branch))
+tooltip(searchScopeEl, () => ({
+  label: searchScope === 'branch' ? `Searching only ${repo?.branch ?? 'HEAD'}: click to search all branches` : 'Search only the current branch'
+}))
+searchScopeEl.addEventListener('click', () => setSearchScope(searchScope === 'all' ? 'branch' : 'all'))
 optionsEl.classList.toggle('active', !showRemotes)
 tooltip(searchEl, () => (searchBoxEl.hidden ? { label: search ? `Searching "${search.query.trim()}"` : 'Search commits and branches' } : null))
 tooltip(optionsEl, () => ({ label: showRemotes ? 'View options' : 'View options: remote branches are hidden' }))
@@ -1237,7 +1309,8 @@ searchBoxEl.addEventListener('keydown', (event) => {
   }
 })
 document.addEventListener('keydown', (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+  const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+  if (((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') || (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey)) {
     event.preventDefault()
     openSearch()
   }
@@ -1251,6 +1324,7 @@ optionsEl.addEventListener('click', () => {
       {
         label: 'Show remote branches',
         checked: showRemotes,
+        toggle: true,
         hint: showRemotes ? undefined : 'off',
         run: () => setShowRemotes(!showRemotes)
       }

@@ -215,5 +215,8 @@ export type GraphLoad =
       candidates: Candidate[]
     }
 
-/** The commits a search found, newest first. */
+/** Where a search looks: every branch and tag, or only what HEAD reaches. */
+export type SearchScope = 'all' | 'branch'
+
+/** The commits a search found, newest first (a commit named by its hash first of all). */
 export type SearchLoad = { ok: true; commits: Commit[]; /** More matched than were sent. */ truncated: boolean } | { ok: false; message: string }

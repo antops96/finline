@@ -32,6 +32,9 @@
     one;
   - reset (soft, mixed, hard) and copying a hash or name.
 - Fetch, pull and push in the header, with how far the branch is ahead and behind.
+- Search the whole history (Ctrl/⌘+F or `/`): words or `"phrases"` in commit messages, branch and
+  tag names, or the start of a hash, in every branch or only the current one, with Show in graph
+  to jump back to a result. A switch hides remote branches.
 - Every action shows the git command it will run. Finline warns before changing files that have
   uncommitted changes or that an agent is working on, and asks before anything destructive.
 

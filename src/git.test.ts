@@ -215,6 +215,17 @@ test('search finds commits by subject, body and branch name, and remote branches
     assert.equal((await searchCommits(dir, ['add'], opts)).commits[0].excerpt, undefined)
     assert.deepEqual(await searchCommits(dir, ['parser'], { ...opts, limit: 1 }).then((r) => [r.commits.length, r.truncated]), [1, true])
 
+    // Only what HEAD (main) reaches.
+    assert.deepEqual(await hashes(['parser'], { scope: 'branch' }), [first, second].sort())
+    assert.deepEqual(await hashes(['rewrite'], { scope: 'branch' }), [second])
+
+    // A lone hex word also finds the commit whose hash starts with it, first whatever its date.
+    assert.equal((await searchCommits(dir, [first.slice(0, 7)], opts)).commits[0].hash, first)
+    assert.deepEqual(await hashes([away.slice(0, 8)]), [away])
+    assert.deepEqual(await hashes([away.slice(0, 8)], { showRemotes: false }), [])
+    assert.deepEqual(await hashes([away.slice(0, 8)], { scope: 'branch' }), [])
+    assert.deepEqual(await hashes([third.slice(0, 8)], { scope: 'branch' }), [third])
+
     const all = await readCommits(dir, { skip: 0, limit: 10, remotes: ['origin'] })
     const local = await readCommits(dir, { skip: 0, limit: 10, remotes: ['origin'], showRemotes: false })
     assert.ok(all.some((c) => c.hash === away))

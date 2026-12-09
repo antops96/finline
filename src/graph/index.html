@@ -29,8 +29,9 @@
       </button>
     </header>
     <div class="search-bar" id="search-box" role="search" aria-label="Search commits and branches" hidden>
-      <input class="input" id="search-input" type="text" placeholder="Search subjects, messages, branches" spellcheck="false" autocomplete="off" />
+      <input class="input" id="search-input" type="text" placeholder="Search messages, branches, hashes" spellcheck="false" autocomplete="off" />
       <span class="search-count" id="search-count" aria-live="polite"></span>
+      <button class="icon" id="search-scope" type="button" aria-label="Only the current branch" aria-pressed="false"></button>
       <button class="icon" id="search-clear" type="button" aria-label="Clear the search" hidden></button>
     </div>
     <section class="banner" id="banner" role="status" hidden></section>

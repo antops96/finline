@@ -691,6 +691,16 @@ button.tree-row:hover .name {
   text-align: center;
 }
 
+.empty .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--orca-primary, #3b82f6);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* ---- Motion: short and eased; prefers-reduced-motion turns it all off (end of file) ---- */
 
 :root {

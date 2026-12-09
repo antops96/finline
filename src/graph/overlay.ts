@@ -5,7 +5,7 @@ import { el, icon, ICONS, moving } from './dom.ts'
 // ---- Context menu ----------------------------------------------------------------------------
 
 export type MenuEntry =
-  | { label: string; hint?: string; danger?: boolean; disabled?: boolean | string; /** Marked as the current choice. */ checked?: boolean; run: () => void }
+  | { label: string; hint?: string; danger?: boolean; disabled?: boolean | string; /** Marked as the current choice. */ checked?: boolean; /** `checked` is an on/off switch, not one choice of several. */ toggle?: boolean; run: () => void }
   | { heading: string }
   | 'separator'
 
@@ -68,7 +68,7 @@ export function openMenu(entries: MenuEntry[], at: { x: number; y: number }, { r
     }
     const item = el('button', entry.danger ? 'menu-item danger' : 'menu-item')
     item.type = 'button'
-    item.setAttribute('role', entry.checked === undefined ? 'menuitem' : 'menuitemradio')
+    item.setAttribute('role', entry.checked === undefined ? 'menuitem' : entry.toggle ? 'menuitemcheckbox' : 'menuitemradio')
     if (entry.checked !== undefined) item.setAttribute('aria-checked', String(entry.checked))
     item.append(el('span', 'menu-label', entry.label))
     if (entry.hint) item.append(el('span', 'menu-hint', entry.hint))

@@ -4,14 +4,22 @@
 const MAX_TERMS = 8
 const MAX_TERM = 100
 
-/** A query's words, lower-cased: a commit matches when it has every one of them. */
+/**
+ * A query's terms, lower-cased: a commit matches when it has every one of them. Terms are words,
+ * or `"quoted phrases"` kept whole (an unclosed quote runs to the end).
+ */
 export function searchTerms(query: string): string[] {
-  const terms = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((term) => term.slice(0, MAX_TERM))
+  const terms: string[] = []
+  for (const [, quoted, word] of query.toLowerCase().matchAll(/"([^"]*)"?|(\S+)/g)) {
+    const term = (quoted ?? word).trim().replace(/\s+/g, ' ').slice(0, MAX_TERM)
+    if (term) terms.push(term)
+  }
   return [...new Set(terms)].slice(0, MAX_TERMS)
+}
+
+/** The query's only term when it can be the start of a commit hash (4 to 40 hex digits). */
+export function hashPrefix(terms: readonly string[]): string | null {
+  return terms.length === 1 && /^[0-9a-f]{4,40}$/.test(terms[0]) ? terms[0] : null
 }
 
 /** True when `text` contains every term, whatever the case. */
