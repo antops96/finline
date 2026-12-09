@@ -363,7 +363,8 @@ async function commitByHash(
 
 /** A repo with no commits yet has nothing to log. */
 function noCommits(error: Error): string {
-  if (/does not have any commits|bad default revision/i.test(error.message)) return ''
+  // `HEAD` named outright (a search of the current branch) is an unknown revision there.
+  if (/does not have any commits|bad default revision|unknown revision/i.test(error.message)) return ''
   throw error
 }
 

@@ -23,9 +23,11 @@ import type {
 import { commitMenu, createToolbar, initActions, initBranchSwitcher, refMenu, renderBanner, stashMenu, worktreeMenu } from './actions.ts'
 import { el, icon, ICONS, moving, svg } from './dom.ts'
 import { orca } from './frame.ts'
-import { openMenu, tooltip, type MenuEntry } from './overlay.ts'
+import { openMenu, toast, tooltip, type MenuEntry } from './overlay.ts'
 
 const PAGE = 200
+/** The most commits the worker sends for one request (its MAX_LIMIT). */
+const MAX_PAGE = 1000
 const ROW_H = 24
 const COL_W = 14
 const PAD_X = 10
@@ -258,13 +260,22 @@ async function showInGraph(hash: string): Promise<void> {
   searchInputEl.value = ''
   setQuery('')
   closeSearch()
-  while (!rows.some((c) => c.hash === hash) && hasMore) {
+  const shown = () => rows.some((c) => c.hash === hash)
+  let stalls = 0
+  while (!shown()) {
+    // A refresh (the repo changed) reloads what is loaded: wait for it, then go on paging.
+    if (loading) {
+      await new Promise((done) => setTimeout(done, 100))
+      continue
+    }
+    if (!hasMore) break
     const before = commits.length
     await loadMore()
-    if (commits.length === before) break // a refresh is under way, or the page failed
+    if (commits.length === before && ++stalls > 3) break // the pages keep failing
   }
   listEl.focus()
-  reveal(hash, true)
+  if (shown()) reveal(hash, true)
+  else toast({ tone: 'warning', title: 'Not in the graph', detail: 'No branch or tag reaches this commit any more.' })
 }
 
 function openSearch(): void {
@@ -291,12 +302,22 @@ function fill<T extends HTMLElement>(node: T, text: string): T {
   return node
 }
 
-/** Reloads from the top, keeping as many commits as are already shown. */
+/**
+ * Reloads from the top, keeping as many commits as are already shown. Past MAX_PAGE it takes
+ * several requests, and draws once at the end, so a commit far down stays selected.
+ */
 async function refresh(): Promise<void> {
   const mine = ++seq
+  const wanted = Math.max(PAGE, commits.length)
   setLoading(true)
   try {
-    const result = await request({ skip: 0, limit: Math.max(PAGE, commits.length) })
+    let result = await request({ skip: 0, limit: Math.min(wanted, MAX_PAGE) })
+    while (mine === seq && result.ok && result.hasMore && result.commits.length < wanted) {
+      const loaded = result.commits.length
+      const more = await request({ skip: loaded, limit: Math.min(wanted - loaded, MAX_PAGE) })
+      if (!more.ok || more.repo.path !== result.repo.path) break
+      result = { ...result, commits: result.commits.concat(more.commits), hasMore: more.hasMore }
+    }
     if (mine !== seq) return
     await apply(result, false)
   } catch (error) {
@@ -826,7 +847,9 @@ function reveal(hash: string, jump = false): void {
   select(hash)
   const row = rowOf(hash)
   if (!row) return
-  row.scrollIntoView({ block: jump ? 'center' : 'nearest', behavior: jump && moving() ? 'smooth' : 'auto' })
+  // Far away, a smooth scroll only takes long (and a refresh on the way cuts it short): jump there.
+  const near = Math.abs(row.getBoundingClientRect().top - listEl.getBoundingClientRect().top) < listEl.clientHeight * 3
+  row.scrollIntoView({ block: jump ? 'center' : 'nearest', behavior: jump && near && moving() ? 'smooth' : 'auto' })
   if (jump && moving()) replay(row, 'flash')
 }
 

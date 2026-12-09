@@ -17,9 +17,12 @@ export function searchTerms(query: string): string[] {
   return [...new Set(terms)].slice(0, MAX_TERMS)
 }
 
-/** The query's only term when it can be the start of a commit hash (4 to 40 hex digits). */
+/**
+ * The query's only term when it can be the start of a commit hash: 7 to 40 hex digits, as git
+ * abbreviates them, so words like "2024" or "added" stay words.
+ */
 export function hashPrefix(terms: readonly string[]): string | null {
-  return terms.length === 1 && /^[0-9a-f]{4,40}$/.test(terms[0]) ? terms[0] : null
+  return terms.length === 1 && /^[0-9a-f]{7,40}$/.test(terms[0]) ? terms[0] : null
 }
 
 /** True when `text` contains every term, whatever the case. */

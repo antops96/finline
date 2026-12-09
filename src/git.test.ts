@@ -176,6 +176,19 @@ test('readRefList reads local branches with their worktree, and tags', async () 
   }
 })
 
+test('a search in a repo without commits finds nothing, in any scope', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'finline-empty-'))
+  try {
+    await git(dir, ['init', '-q'])
+    for (const scope of ['all', 'branch'] as const) {
+      assert.deepEqual(await searchCommits(dir, ['fix'], { limit: 10, remotes: [], scope }), { commits: [], truncated: false })
+      assert.deepEqual((await searchCommits(dir, ['abcdef1'], { limit: 10, remotes: [], scope })).commits, [])
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('search finds commits by subject, body and branch name, and remote branches can be left out', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'finline-search-'))
   try {

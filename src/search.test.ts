@@ -14,11 +14,12 @@ test('searchTerms keeps quoted phrases whole', () => {
   assert.deepEqual(searchTerms('"" " "'), [])
 })
 
-test('hashPrefix accepts one hex term of 4 to 40 digits', () => {
-  assert.equal(hashPrefix(['a1b2c3']), 'a1b2c3')
-  assert.equal(hashPrefix(['abc']), null)
-  assert.equal(hashPrefix(['a1b2c3', 'x']), null)
-  assert.equal(hashPrefix(['g1b2c3']), null)
+test('hashPrefix accepts one hex term of 7 to 40 digits', () => {
+  assert.equal(hashPrefix(['a1b2c3d']), 'a1b2c3d')
+  assert.equal(hashPrefix(['2024']), null)
+  assert.equal(hashPrefix(['added']), null)
+  assert.equal(hashPrefix(['a1b2c3d', 'x']), null)
+  assert.equal(hashPrefix(['g1b2c3d']), null)
   assert.equal(hashPrefix(['a'.repeat(41)]), null)
 })
 
